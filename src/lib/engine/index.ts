@@ -3,6 +3,12 @@ export {
   naiveRangeQuery,
   type RangeQueryResult,
   type NaiveRangeQueryResult,
+  type SegmentNodeStatus,
+  type SegmentTreeVisualNode,
+  type CoveredSegmentInfo,
+  type SegmentQueryTrace,
+  type SegmentUpdateStep,
+  type SegmentUpdateTrace,
 } from "./segmentTree";
 
 export {
@@ -10,6 +16,8 @@ export {
   naiveRollingExtrema,
   type ExtremaSnapshot,
   type RollingExtremaResult,
+  type DequeEntryView,
+  type DequeStateSnapshot,
 } from "./monotonicDeque";
 
 export {
@@ -26,3 +34,5 @@ export {
   type GBMOptions,
   type TickerState,
 } from "./marketGenerator";
+
+export { parsePriceCSV, type ParsedCSVResult } from "./csvParser";

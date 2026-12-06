@@ -19,6 +19,63 @@ export interface NaiveRangeQueryResult {
   elementsScanned: number;
 }
 
+export type SegmentNodeStatus = "covered" | "partial" | "disjoint" | "skipped";
+
+export interface SegmentTreeVisualNode {
+  node: number;
+  depth: number;
+  start: number;
+  end: number;
+  min: number;
+  max: number;
+  sum: number;
+  status: SegmentNodeStatus;
+  leftChild?: number;
+  rightChild?: number;
+}
+
+export interface CoveredSegmentInfo {
+  node: number;
+  depth: number;
+  start: number;
+  end: number;
+  min: number;
+  max: number;
+  sum: number;
+}
+
+export interface SegmentQueryTrace {
+  result: RangeQueryResult;
+  visualNodes: SegmentTreeVisualNode[];
+  maxDepth: number;
+  coveredSegments: CoveredSegmentInfo[];
+  partialCount: number;
+  coveredCount: number;
+  prunedCount: number;
+}
+
+export interface SegmentUpdateStep {
+  node: number;
+  depth: number;
+  start: number;
+  end: number;
+  prevMin: number;
+  newMin: number;
+  prevMax: number;
+  newMax: number;
+  prevSum: number;
+  newSum: number;
+}
+
+export interface SegmentUpdateTrace {
+  index: number;
+  previousPrice: number;
+  newPrice: number;
+  nodesUpdated: number;
+  /** Ordered leaf-to-root */
+  path: SegmentUpdateStep[];
+}
+
 export class SegmentTree {
   private n = 0;
   private minTree: Float64Array = new Float64Array(0);
@@ -200,6 +257,277 @@ export class SegmentTree {
         ? this.maxTree[left]
         : this.maxTree[right];
     this.sumTree[node] = this.sumTree[left] + this.sumTree[right];
+  }
+
+  /**
+   * Executes a range query [L, R] while capturing a visual tree snapshot
+   * up to `maxDepth` plus all O(1) covered terminal segments across the tree.
+   */
+  inspectQuery(L: number, R: number, maxDepth = 3): SegmentQueryTrace {
+    if (this.n === 0) {
+      throw new RangeError("Cannot query an empty SegmentTree.");
+    }
+    if (!Number.isInteger(L) || !Number.isInteger(R)) {
+      throw new RangeError(`Range indices must be integers: [${L}, ${R}]`);
+    }
+    if (L < 0 || R >= this.n || L > R) {
+      throw new RangeError(
+        `Invalid query range [${L}, ${R}] for length ${this.n}.`
+      );
+    }
+
+    let min = Infinity;
+    let max = -Infinity;
+    let sum = 0;
+    let nodesVisited = 0;
+    let partialCount = 0;
+    let coveredCount = 0;
+    let prunedCount = 0;
+
+    const visualNodes: SegmentTreeVisualNode[] = [];
+    const coveredSegments: CoveredSegmentInfo[] = [];
+
+    const recordSkippedSubtree = (
+      node: number,
+      start: number,
+      end: number,
+      depth: number
+    ): void => {
+      if (depth > maxDepth) return;
+      const isLeaf = start === end;
+      const left = node << 1;
+      const right = left | 1;
+      visualNodes.push({
+        node,
+        depth,
+        start,
+        end,
+        min: this.minTree[node],
+        max: this.maxTree[node],
+        sum: this.sumTree[node],
+        status: "skipped",
+        leftChild: !isLeaf && depth < maxDepth ? left : undefined,
+        rightChild: !isLeaf && depth < maxDepth ? right : undefined,
+      });
+      if (!isLeaf && depth < maxDepth) {
+        const mid = (start + end) >>> 1;
+        recordSkippedSubtree(left, start, mid, depth + 1);
+        recordSkippedSubtree(right, mid + 1, end, depth + 1);
+      }
+    };
+
+    const visit = (
+      node: number,
+      start: number,
+      end: number,
+      depth: number
+    ): void => {
+      const isLeaf = start === end;
+      const left = node << 1;
+      const right = left | 1;
+
+      if (end < L || start > R) {
+        prunedCount++;
+        if (depth <= maxDepth) {
+          visualNodes.push({
+            node,
+            depth,
+            start,
+            end,
+            min: this.minTree[node],
+            max: this.maxTree[node],
+            sum: this.sumTree[node],
+            status: "disjoint",
+            leftChild: !isLeaf && depth < maxDepth ? left : undefined,
+            rightChild: !isLeaf && depth < maxDepth ? right : undefined,
+          });
+          if (!isLeaf && depth < maxDepth) {
+            const mid = (start + end) >>> 1;
+            recordSkippedSubtree(left, start, mid, depth + 1);
+            recordSkippedSubtree(right, mid + 1, end, depth + 1);
+          }
+        }
+        return;
+      }
+
+      nodesVisited++;
+
+      if (L <= start && end <= R) {
+        coveredCount++;
+        const nMin = this.minTree[node];
+        const nMax = this.maxTree[node];
+        const nSum = this.sumTree[node];
+        if (nMin < min) min = nMin;
+        if (nMax > max) max = nMax;
+        sum += nSum;
+
+        coveredSegments.push({
+          node,
+          depth,
+          start,
+          end,
+          min: nMin,
+          max: nMax,
+          sum: nSum,
+        });
+
+        if (depth <= maxDepth) {
+          visualNodes.push({
+            node,
+            depth,
+            start,
+            end,
+            min: nMin,
+            max: nMax,
+            sum: nSum,
+            status: "covered",
+            leftChild: !isLeaf && depth < maxDepth ? left : undefined,
+            rightChild: !isLeaf && depth < maxDepth ? right : undefined,
+          });
+          if (!isLeaf && depth < maxDepth) {
+            const mid = (start + end) >>> 1;
+            recordSkippedSubtree(left, start, mid, depth + 1);
+            recordSkippedSubtree(right, mid + 1, end, depth + 1);
+          }
+        }
+        return;
+      }
+
+      partialCount++;
+      if (depth <= maxDepth) {
+        visualNodes.push({
+          node,
+          depth,
+          start,
+          end,
+          min: this.minTree[node],
+          max: this.maxTree[node],
+          sum: this.sumTree[node],
+          status: "partial",
+          leftChild: !isLeaf && depth < maxDepth ? left : undefined,
+          rightChild: !isLeaf && depth < maxDepth ? right : undefined,
+        });
+      }
+
+      const mid = (start + end) >>> 1;
+      visit(left, start, mid, depth + 1);
+      visit(right, mid + 1, end, depth + 1);
+    };
+
+    visit(1, 0, this.n - 1, 0);
+
+    const count = R - L + 1;
+    return {
+      result: {
+        min,
+        max,
+        sum,
+        sma: sum / count,
+        nodesVisited,
+      },
+      visualNodes,
+      maxDepth,
+      coveredSegments,
+      partialCount,
+      coveredCount,
+      prunedCount,
+    };
+  }
+
+  /**
+   * Updates a single tick price at `index` in O(log N) time and returns
+   * the exact leaf-to-root path of updated tree nodes.
+   */
+  updateWithTrace(index: number, newPrice: number): SegmentUpdateTrace {
+    if (this.n === 0) {
+      throw new RangeError("Cannot update an empty SegmentTree.");
+    }
+    if (!Number.isInteger(index) || index < 0 || index >= this.n) {
+      throw new RangeError(
+        `Update index ${index} out of bounds [0, ${this.n - 1}].`
+      );
+    }
+
+    const path: SegmentUpdateStep[] = [];
+    let previousPrice = 0;
+
+    const recurse = (
+      node: number,
+      start: number,
+      end: number,
+      depth: number
+    ): void => {
+      const prevMin = this.minTree[node];
+      const prevMax = this.maxTree[node];
+      const prevSum = this.sumTree[node];
+
+      if (start === end) {
+        previousPrice = prevSum;
+        this.minTree[node] = newPrice;
+        this.maxTree[node] = newPrice;
+        this.sumTree[node] = newPrice;
+        path.push({
+          node,
+          depth,
+          start,
+          end,
+          prevMin,
+          newMin: newPrice,
+          prevMax,
+          newMax: newPrice,
+          prevSum,
+          newSum: newPrice,
+        });
+        return;
+      }
+
+      const mid = (start + end) >>> 1;
+      const left = node << 1;
+      const right = left | 1;
+
+      if (index <= mid) {
+        recurse(left, start, mid, depth + 1);
+      } else {
+        recurse(right, mid + 1, end, depth + 1);
+      }
+
+      const nextMin =
+        this.minTree[left] < this.minTree[right]
+          ? this.minTree[left]
+          : this.minTree[right];
+      const nextMax =
+        this.maxTree[left] > this.maxTree[right]
+          ? this.maxTree[left]
+          : this.maxTree[right];
+      const nextSum = this.sumTree[left] + this.sumTree[right];
+
+      this.minTree[node] = nextMin;
+      this.maxTree[node] = nextMax;
+      this.sumTree[node] = nextSum;
+
+      path.push({
+        node,
+        depth,
+        start,
+        end,
+        prevMin,
+        newMin: nextMin,
+        prevMax,
+        newMax: nextMax,
+        prevSum,
+        newSum: nextSum,
+      });
+    };
+
+    recurse(1, 0, this.n - 1, 0);
+
+    return {
+      index,
+      previousPrice,
+      newPrice,
+      nodesUpdated: path.length,
+      path,
+    };
   }
 }
 

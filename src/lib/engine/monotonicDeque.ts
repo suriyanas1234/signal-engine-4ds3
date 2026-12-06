@@ -17,6 +17,29 @@ export interface RollingExtremaResult {
   min: Float64Array;
 }
 
+export interface DequeEntryView {
+  tickIndex: number;
+  price: number;
+  ringSlot: number;
+}
+
+export interface DequeStateSnapshot {
+  tickIndex: number;
+  windowSize: number;
+  capacity: number;
+  maxHead: number;
+  maxTail: number;
+  minHead: number;
+  minTail: number;
+  maxEntries: DequeEntryView[];
+  minEntries: DequeEntryView[];
+  maxExpiredFront: DequeEntryView[];
+  maxPoppedBack: DequeEntryView[];
+  minExpiredFront: DequeEntryView[];
+  minPoppedBack: DequeEntryView[];
+  pushed: DequeEntryView | null;
+}
+
 class IndexRingDeque {
   private buf: Int32Array;
   private cap: number;
@@ -31,6 +54,18 @@ class IndexRingDeque {
 
   get size(): number {
     return this.count;
+  }
+
+  get capacity(): number {
+    return this.cap;
+  }
+
+  get headIndex(): number {
+    return this.head;
+  }
+
+  get tailIndex(): number {
+    return this.tail;
   }
 
   get isEmpty(): boolean {
@@ -60,6 +95,14 @@ class IndexRingDeque {
   popBack(): void {
     this.tail = (this.tail - 1 + this.cap) % this.cap;
     this.count--;
+  }
+
+  toArray(): number[] {
+    const result: number[] = new Array(this.count);
+    for (let i = 0; i < this.count; i++) {
+      result[i] = this.buf[(this.head + i) % this.cap];
+    }
+    return result;
   }
 
   clear(): void {
@@ -147,6 +190,144 @@ export class MonotonicDeque {
       min,
       spread: max - min,
       windowCount: Math.min(this.tickIndex, w),
+    };
+  }
+
+  /**
+   * Pushes a new price tick while recording exact front-expirations and back-pops
+   * for live data-structure state visualization.
+   */
+  pushWithTrace(price: number): {
+    snapshot: ExtremaSnapshot;
+    state: DequeStateSnapshot;
+  } {
+    const t = this.tickIndex;
+    const w = this.windowSize;
+    const slot = t % w;
+    // Capture the overwritten value if needed for expired-front display before writing new slot
+    const prevSlotPrice = this.ringPrices[slot];
+    const expiredCutoff = t - w;
+
+    const maxExpiredFront: DequeEntryView[] = [];
+    const maxPoppedBack: DequeEntryView[] = [];
+    const minExpiredFront: DequeEntryView[] = [];
+    const minPoppedBack: DequeEntryView[] = [];
+
+    const readPrice = (idx: number): number =>
+      idx === expiredCutoff ? prevSlotPrice : this.ringPrices[idx % w];
+
+    this.ringPrices[slot] = price;
+
+    // Max deque: expire out-of-window front, pop dominated back
+    while (!this.maxDeque.isEmpty && this.maxDeque.front() <= expiredCutoff) {
+      const idx = this.maxDeque.front();
+      maxExpiredFront.push({
+        tickIndex: idx,
+        price: readPrice(idx),
+        ringSlot: idx % w,
+      });
+      this.maxDeque.popFront();
+    }
+    while (
+      !this.maxDeque.isEmpty &&
+      this.ringPrices[this.maxDeque.back() % w] <= price
+    ) {
+      const idx = this.maxDeque.back();
+      maxPoppedBack.push({
+        tickIndex: idx,
+        price: this.ringPrices[idx % w],
+        ringSlot: idx % w,
+      });
+      this.maxDeque.popBack();
+    }
+    this.maxDeque.pushBack(t);
+
+    // Min deque: expire out-of-window front, pop dominated back
+    while (!this.minDeque.isEmpty && this.minDeque.front() <= expiredCutoff) {
+      const idx = this.minDeque.front();
+      minExpiredFront.push({
+        tickIndex: idx,
+        price: readPrice(idx),
+        ringSlot: idx % w,
+      });
+      this.minDeque.popFront();
+    }
+    while (
+      !this.minDeque.isEmpty &&
+      this.ringPrices[this.minDeque.back() % w] >= price
+    ) {
+      const idx = this.minDeque.back();
+      minPoppedBack.push({
+        tickIndex: idx,
+        price: this.ringPrices[idx % w],
+        ringSlot: idx % w,
+      });
+      this.minDeque.popBack();
+    }
+    this.minDeque.pushBack(t);
+
+    this.tickIndex = t + 1;
+
+    const max = this.ringPrices[this.maxDeque.front() % w];
+    const min = this.ringPrices[this.minDeque.front() % w];
+
+    const snapshot: ExtremaSnapshot = {
+      tickIndex: t,
+      price,
+      max,
+      min,
+      spread: max - min,
+      windowCount: Math.min(this.tickIndex, w),
+    };
+
+    const state = this.buildStateSnapshot(
+      maxExpiredFront,
+      maxPoppedBack,
+      minExpiredFront,
+      minPoppedBack,
+      { tickIndex: t, price, ringSlot: slot }
+    );
+
+    return { snapshot, state };
+  }
+
+  /**
+   * Returns a read-only view of the current ring-buffer deque contents.
+   */
+  inspectState(): DequeStateSnapshot {
+    return this.buildStateSnapshot([], [], [], [], null);
+  }
+
+  private buildStateSnapshot(
+    maxExpiredFront: DequeEntryView[],
+    maxPoppedBack: DequeEntryView[],
+    minExpiredFront: DequeEntryView[],
+    minPoppedBack: DequeEntryView[],
+    pushed: DequeEntryView | null
+  ): DequeStateSnapshot {
+    const w = this.windowSize;
+    const mapEntries = (indices: number[]): DequeEntryView[] =>
+      indices.map((idx) => ({
+        tickIndex: idx,
+        price: this.ringPrices[idx % w],
+        ringSlot: idx % w,
+      }));
+
+    return {
+      tickIndex: Math.max(0, this.tickIndex - 1),
+      windowSize: w,
+      capacity: this.maxDeque.capacity,
+      maxHead: this.maxDeque.headIndex,
+      maxTail: this.maxDeque.tailIndex,
+      minHead: this.minDeque.headIndex,
+      minTail: this.minDeque.tailIndex,
+      maxEntries: mapEntries(this.maxDeque.toArray()),
+      minEntries: mapEntries(this.minDeque.toArray()),
+      maxExpiredFront,
+      maxPoppedBack,
+      minExpiredFront,
+      minPoppedBack,
+      pushed,
     };
   }
 

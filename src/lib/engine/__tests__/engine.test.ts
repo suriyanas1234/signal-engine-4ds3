@@ -9,6 +9,7 @@ import {
   createMulberry32,
   generateGBMSeries,
   MarketSimulator,
+  parsePriceCSV,
   type TopKEntry,
 } from "../index";
 
@@ -228,5 +229,120 @@ describe("MarketGenerator reproducibility & watchlist", () => {
 
     const batch = sim.stepBatch(25);
     expect(batch.length).toBe(25);
+  });
+});
+
+describe("SegmentTree inspection & updateWithTrace", () => {
+  it("inspectQuery matches query() exactly and partitions covered/partial/disjoint nodes", () => {
+    const prices = generateGBMSeries(5000, { seed: 42 });
+    const tree = new SegmentTree(prices);
+
+    const trace = tree.inspectQuery(1100, 3400, 3);
+    const direct = tree.query(1100, 3400);
+
+    expect(trace.result.min).toBeCloseTo(direct.min, 10);
+    expect(trace.result.max).toBeCloseTo(direct.max, 10);
+    expect(trace.result.sum).toBeCloseTo(direct.sum, 6);
+    expect(trace.result.sma).toBeCloseTo(direct.sma, 8);
+    expect(trace.result.nodesVisited).toBe(direct.nodesVisited);
+
+    // Top 4 levels (depth 0..3) have 1 + 2 + 4 + 8 = 15 nodes
+    expect(trace.visualNodes.length).toBe(15);
+    expect(trace.coveredSegments.length).toBe(trace.coveredCount);
+    expect(trace.coveredCount).toBeGreaterThan(0);
+    expect(trace.partialCount).toBeGreaterThan(0);
+
+    // Full range should cover root immediately in O(1)
+    const fullTrace = tree.inspectQuery(0, 4999, 3);
+    expect(fullTrace.coveredCount).toBe(1);
+    expect(fullTrace.partialCount).toBe(0);
+    expect(fullTrace.visualNodes.find((n) => n.node === 1)?.status).toBe("covered");
+    expect(fullTrace.visualNodes.find((n) => n.node === 2)?.status).toBe("skipped");
+  });
+
+  it("updateWithTrace records exact O(log N) leaf-to-root path and keeps query parity", () => {
+    const prices = Array.from(generateGBMSeries(5000, { seed: 42 }));
+    const tree = new SegmentTree(prices);
+
+    const targetIdx = 2250;
+    const prevPrice = prices[targetIdx];
+    const spikePrice = 999.99;
+
+    const trace = tree.updateWithTrace(targetIdx, spikePrice);
+    prices[targetIdx] = spikePrice;
+
+    expect(trace.index).toBe(targetIdx);
+    expect(trace.previousPrice).toBeCloseTo(prevPrice, 10);
+    expect(trace.newPrice).toBe(spikePrice);
+    expect(trace.nodesUpdated).toBe(trace.path.length);
+    // For N=5000, height is 13 or 14 nodes (leaf to root)
+    expect(trace.nodesUpdated).toBeGreaterThanOrEqual(12);
+    expect(trace.nodesUpdated).toBeLessThanOrEqual(15);
+
+    // Path starts at leaf [targetIdx..targetIdx] and ends at root [0..4999]
+    expect(trace.path[0].start).toBe(targetIdx);
+    expect(trace.path[0].end).toBe(targetIdx);
+    expect(trace.path[trace.path.length - 1].node).toBe(1);
+    expect(trace.path[trace.path.length - 1].start).toBe(0);
+    expect(trace.path[trace.path.length - 1].end).toBe(4999);
+    expect(trace.path[trace.path.length - 1].newMax).toBe(spikePrice);
+
+    const fast = tree.query(1000, 3500);
+    const naive = naiveRangeQuery(prices, 1000, 3500);
+    expect(fast.max).toBe(spikePrice);
+    expect(fast.max).toBeCloseTo(naive.max, 8);
+    expect(fast.sma).toBeCloseTo(naive.sma, 7);
+  });
+});
+
+describe("MonotonicDeque pushWithTrace", () => {
+  it("tracks back-pops and front-expirations accurately while matching naive baseline", () => {
+    const deque = new MonotonicDeque(3);
+    const series = [100, 95, 90, 98, 85, 80];
+
+    const r0 = deque.pushWithTrace(series[0]);
+    expect(r0.state.maxEntries.map((e) => e.price)).toEqual([100]);
+    expect(r0.state.maxPoppedBack).toEqual([]);
+    expect(r0.state.maxExpiredFront).toEqual([]);
+
+    const r1 = deque.pushWithTrace(series[1]);
+    expect(r1.state.maxEntries.map((e) => e.price)).toEqual([100, 95]);
+
+    const r2 = deque.pushWithTrace(series[2]);
+    expect(r2.state.maxEntries.map((e) => e.price)).toEqual([100, 95, 90]);
+
+    // Tick 3 (price 98): expires tick 0 (100) from front AND pops 90 and 95 from back!
+    const r3 = deque.pushWithTrace(series[3]);
+    expect(r3.state.maxExpiredFront.map((e) => e.tickIndex)).toEqual([0]);
+    expect(r3.state.maxExpiredFront[0].price).toBe(100);
+    expect(r3.state.maxPoppedBack.map((e) => e.tickIndex)).toEqual([2, 1]);
+    expect(r3.state.maxEntries.map((e) => e.price)).toEqual([98]);
+    expect(r3.snapshot.max).toBe(98);
+    expect(r3.snapshot.min).toBe(90);
+  });
+});
+
+describe("parsePriceCSV", () => {
+  it("parses Yahoo Finance style OHLCV CSV and auto-detects Close column", () => {
+    const csv = [
+      "Date,Open,High,Low,Close,Adj Close,Volume",
+      "2026-01-02,180.00,185.50,179.20,184.25,184.25,1000000",
+      "2026-01-03,184.50,188.00,183.00,$187.40,187.40,1200000",
+      '2026-01-04,187.00,190.00,186.00,"1,190.50","1,190.50",950000',
+    ].join("\n");
+
+    const parsed = parsePriceCSV(csv);
+    expect(parsed.columnName).toBe("Close");
+    expect(Array.from(parsed.prices)).toEqual([184.25, 187.4, 1190.5]);
+    expect(parsed.labels).toEqual(["2026-01-02", "2026-01-03", "2026-01-04"]);
+    expect(parsed.skippedRows).toBe(0);
+  });
+
+  it("parses single-column headerless numeric CSV and rejects invalid CSVs", () => {
+    const parsed = parsePriceCSV("101.5\n102.25\n99.75\n");
+    expect(Array.from(parsed.prices)).toEqual([101.5, 102.25, 99.75]);
+
+    expect(() => parsePriceCSV("Date,Close\n2026-01-01,N/A")).toThrow();
+    expect(() => parsePriceCSV("100")).toThrow();
   });
 });
