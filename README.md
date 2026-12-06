@@ -1,6 +1,6 @@
 # SignalEngine 4DS3 — High-Frequency Financial Screener & Signal Engine
 
-> **Live Demo (GitHub Pages):** `https://<your-username>.github.io/<your-repo-name>/` *(update after enabling GitHub Pages)*
+> **Live Demo (GitHub Pages):** [https://suriyanas1234.github.io/signal-engine-4ds3/](https://suriyanas1234.github.io/signal-engine-4ds3/)
 
 A production-quality **Next.js (App Router) + TypeScript + Tailwind CSS** portfolio application demonstrating high-frequency financial data structures and algorithms with zero external algorithmic dependencies, paired naive baselines, and interactive benchmarking.
 
