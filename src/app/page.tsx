@@ -30,14 +30,14 @@ const ARCHITECTURE_SPECS: StructureSpec[] = [
     badgeClass: "border-sky-500/30 bg-sky-500/10 text-sky-300",
     operations: [
       { op: "build(prices)", optimal: "O(N)", naive: "O(1)" },
-      { op: "query(L, R)", optimal: "O(log N)", naive: "O(N) / O(1) space" },
+      { op: "query(L, R)", optimal: "O(log N)", naive: "O(N)" },
       { op: "update(i, val)", optimal: "O(log N)", naive: "O(1)" },
     ],
     space: "O(4N) · 96N bytes",
     memoryLayout:
-      "3 contiguous Float64Array buffers (minTree, maxTree, sumTree) of length 4N (96 KB @ 1K, 960 KB @ 10K, 9.6 MB @ 100K, 48.0 MB @ 500K).",
+      "Three flat number arrays (min, max, sum) of length 4N — 96 KB at 1K ticks up to 48.0 MB at 500K.",
     tradeoffs:
-      "Trades O(4N) preallocated typed-array space against naive O(1) auxiliary space to achieve O(log N) range Min/Max/SMA queries and dynamic O(log N) point updates.",
+      "Uses extra memory up front so range queries and price updates stay fast even on 500,000 ticks.",
   },
   {
     name: "MonotonicDeque",
@@ -52,9 +52,9 @@ const ARCHITECTURE_SPECS: StructureSpec[] = [
     ],
     space: "O(W) fixed ring",
     memoryLayout:
-      "Two circular Int32Array(W + 1) index deques (default W = 30) paired with a Float64Array(W) rolling price ring — zero heap allocations during 60fps streaming.",
+      "Fixed-size circular buffers for the last 30 ticks with no new memory allocated while streaming.",
     tradeoffs:
-      "Dominated historical ticks are evicted from the back and expired ticks from the front; each element enters and leaves at most once for O(1) amortized updates.",
+      "Drops outdated or beaten ticks right away so each new price runs in constant average time instead of rescanning the window.",
   },
   {
     name: "TopKHeap",
@@ -69,9 +69,9 @@ const ARCHITECTURE_SPECS: StructureSpec[] = [
     ],
     space: "O(K) bounded",
     memoryLayout:
-      "Bounded array-backed binary Min-Heap of capacity K = 10 paired with Map<string, number> (ticker → heap index) for O(1) duplicate lookup and in-place sift.",
+      "A 10-slot min-heap paired with a lookup map so each stock symbol is found and updated in place.",
     tradeoffs:
-      "When K ≪ M (10 vs 500 symbols), non-qualifying updates are rejected in O(1) against heap[0], eliminating full-watchlist re-sorts while keeping deterministic tie-breaking.",
+      "Ignores stocks that don't beat #10 immediately, avoiding a full re-sort of all 500 symbols on every tick.",
   },
 ];
 
@@ -210,7 +210,7 @@ export default function HomePage() {
                   <div className="space-y-2 text-xs leading-relaxed text-slate-400">
                     <div>
                       <span className="font-mono text-[10px] uppercase tracking-wider text-slate-500">
-                        Memory Layout
+                        Memory
                       </span>
                       <p className="mt-0.5 text-slate-300">
                         {spec.memoryLayout}
@@ -218,7 +218,7 @@ export default function HomePage() {
                     </div>
                     <div>
                       <span className="font-mono text-[10px] uppercase tracking-wider text-slate-500">
-                        Engineering Trade-Offs
+                        Why Use It
                       </span>
                       <p className="mt-0.5">{spec.tradeoffs}</p>
                     </div>
