@@ -1,13 +1,11 @@
 import { Cpu, Terminal } from "lucide-react";
-import { RangeInspectorPanel } from "@/components/RangeInspectorPanel";
-import { BenchmarkRunnerPanel } from "@/components/BenchmarkRunnerPanel";
-import { LiveScreenerPanel } from "@/components/LiveScreenerPanel";
-import { ArchitectureDrawer } from "@/components/ArchitectureDrawer";
+import { RangeInspector } from "@/components/RangeInspector";
+import { BenchmarkRunner } from "@/components/BenchmarkRunner";
+import { StreamingScreener } from "@/components/StreamingScreener";
 
 export default function HomePage() {
   return (
     <main className="mx-auto max-w-7xl overflow-x-hidden px-3.5 py-5 sm:px-6 sm:py-6 lg:px-8">
-      {/* Terminal Header */}
       <header className="mb-6 flex flex-col justify-between gap-4 border-b border-slate-800/90 pb-5 md:flex-row md:items-center">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2.5">
@@ -37,26 +35,18 @@ export default function HomePage() {
           <span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-amber-300">
             TopKHeap: O(log K)
           </span>
-          <a
-            href="#architecture"
-            className="rounded-md border border-slate-700 bg-slate-900/80 px-2.5 py-1 text-slate-300 transition hover:border-slate-600 hover:text-slate-100"
-          >
-            Specs ↓
-          </a>
         </div>
       </header>
 
-      {/* Interactive Showcase Panels */}
       <div className="space-y-5 sm:space-y-6">
-        <RangeInspectorPanel />
-        <BenchmarkRunnerPanel />
-        <LiveScreenerPanel />
-        <ArchitectureDrawer />
+        <RangeInspector />
+        <BenchmarkRunner />
+        <StreamingScreener />
       </div>
 
       <footer className="mt-8 flex flex-col items-center justify-between gap-2 border-t border-slate-800/80 pt-4 font-mono text-[11px] text-slate-500 sm:flex-row">
         <span>
-          SignalEngine 4DS3 · Zero-Dependency TypeScript DSA Portfolio
+          SignalEngine 4DS3 · SFWRTECH 4DS3 Zero-Dependency DSA Portfolio
         </span>
         <span>
           Next.js App Router · Static Export · Verified Parity vs Naive Baselines

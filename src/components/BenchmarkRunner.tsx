@@ -1,27 +1,27 @@
 "use client";
 
 import React, { useRef, useState } from "react";
-import { Play, Layers, Copy, Check, Gauge } from "lucide-react";
+import { Check, Copy, Gauge, Layers, Play } from "lucide-react";
 import {
   SegmentTree,
-  naiveRangeQuery,
   formatMemoryFootprint,
+  naiveRangeQuery,
+} from "@/lib/engine/segmentTree";
+import {
   createMulberry32,
   generateGBMSeries,
-} from "@/lib/engine";
+} from "@/lib/engine/marketGenerator";
 
 const DATASET_SIZES = [1_000, 10_000, 100_000, 500_000] as const;
 const QUERY_COUNT = 10_000;
 
 interface BenchmarkResult {
   n: number;
-  q: number;
   buildMs: number;
   segTreeQueryMs: number;
   naiveQueryMs: number;
   speedup: number;
   segTreeMemoryBytes: number;
-  rawArrayMemoryBytes: number;
   avgNodesVisited: number;
   avgElementsScanned: number;
   verified: boolean;
@@ -64,7 +64,6 @@ function executeScaleBenchmark(n: number): BenchmarkResult {
   const tree = new SegmentTree(prices);
   const buildMs = performance.now() - tBuildStart;
 
-  // Segment Tree Q queries
   let totalNodes = 0;
   let segChecksum = 0;
   const tSegStart = performance.now();
@@ -75,7 +74,6 @@ function executeScaleBenchmark(n: number): BenchmarkResult {
   }
   const segTreeQueryMs = performance.now() - tSegStart;
 
-  // Naive Scan Q queries
   let totalScanned = 0;
   let naiveChecksum = 0;
   const tNaiveStart = performance.now();
@@ -86,25 +84,20 @@ function executeScaleBenchmark(n: number): BenchmarkResult {
   }
   const naiveQueryMs = performance.now() - tNaiveStart;
 
-  const speedup = naiveQueryMs / Math.max(0.001, segTreeQueryMs);
-  const verified = Math.abs(segChecksum - naiveChecksum) < 1e-1;
-
   return {
     n,
-    q: QUERY_COUNT,
     buildMs,
     segTreeQueryMs,
     naiveQueryMs,
-    speedup,
+    speedup: naiveQueryMs / Math.max(0.001, segTreeQueryMs),
     segTreeMemoryBytes: tree.memoryBytes,
-    rawArrayMemoryBytes: prices.byteLength,
     avgNodesVisited: totalNodes / QUERY_COUNT,
     avgElementsScanned: totalScanned / QUERY_COUNT,
-    verified,
+    verified: Math.abs(segChecksum - naiveChecksum) < 1e-1,
   };
 }
 
-export function BenchmarkRunnerPanel() {
+export function BenchmarkRunner() {
   const [selectedN, setSelectedN] = useState<number>(100_000);
   const [resultsByN, setResultsByN] = useState<Record<number, BenchmarkResult>>(
     {}
@@ -153,7 +146,6 @@ export function BenchmarkRunnerPanel() {
       );
       setProgressPct(Math.round((i / DATASET_SIZES.length) * 100));
 
-      // Yield before each heavy benchmark so browser repaints progress cleanly
       await yieldToUI();
       if (runIdRef.current !== myRunId) return;
 
@@ -166,7 +158,7 @@ export function BenchmarkRunnerPanel() {
     setRunningStatus(null);
   };
 
-  const copyMarkdownTable = async () => {
+  const copyBenchmarkResults = async () => {
     if (completedScales.length === 0) return;
 
     const header = [
@@ -188,7 +180,6 @@ export function BenchmarkRunnerPanel() {
       setCopied(true);
       setTimeout(() => setCopied(false), 2200);
     } catch {
-      // Fallback copy via temporary textarea
       const ta = document.createElement("textarea");
       ta.value = md;
       ta.style.position = "fixed";
@@ -202,7 +193,7 @@ export function BenchmarkRunnerPanel() {
     }
   };
 
-  // Chart scaling helpers (SVG dual-bar comparison across all 4 scales)
+  // Dual-bar SVG scaling helpers
   const chartW = 540;
   const chartH = 232;
   const padL = 48;
@@ -217,9 +208,7 @@ export function BenchmarkRunnerPanel() {
     r.naiveQueryMs,
   ]);
   const maxVal = Math.max(10, ...allValues);
-
-  // Log10 floor at 0.1 ms so sub-millisecond SegmentTree bars stay crisp and visible
-  const minLog = -1; // 10^-1 = 0.1 ms
+  const minLog = -1;
   const maxLog = Math.max(1, Math.ceil(Math.log10(maxVal * 1.35)));
 
   const barHeightForMs = (ms: number): number => {
@@ -238,7 +227,8 @@ export function BenchmarkRunnerPanel() {
         const y = padT + plotH - ((exp - minLog) / (maxLog - minLog)) * plotH;
         return {
           y,
-          label: val >= 1000 ? `${val / 1000}s` : val >= 1 ? `${val}ms` : `${val}`,
+          label:
+            val >= 1000 ? `${val / 1000}s` : val >= 1 ? `${val}ms` : `${val}`,
         };
       })
     : [0, 0.25, 0.5, 0.75, 1].map((frac) => ({
@@ -248,20 +238,22 @@ export function BenchmarkRunnerPanel() {
 
   return (
     <section className="min-w-0 rounded-xl border border-slate-800/90 bg-[#0d1118] p-4 shadow-xl sm:p-5">
-      {/* Header & Actions */}
       <div className="mb-4 flex flex-col justify-between gap-3 xl:flex-row xl:items-center">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <Gauge className="h-4 w-4 shrink-0 text-emerald-400" />
             <h2 className="text-sm font-semibold tracking-tight text-slate-100 sm:text-base">
-              2. Live Benchmark Runner (Q = 10,000 Queries)
+              2. Benchmark Runner (Q = 10,000 Queries)
             </h2>
           </div>
           <p className="mt-0.5 text-xs text-slate-400">
             Compares{" "}
-            <code className="font-mono text-emerald-300">SegmentTree O(log N)</code>{" "}
+            <code className="font-mono text-emerald-300">
+              SegmentTree O(log N)
+            </code>{" "}
             vs{" "}
-            <code className="font-mono text-rose-300">Naive Scan O(N)</code> using{" "}
+            <code className="font-mono text-rose-300">Naive Scan O(N)</code>{" "}
+            across 1K → 500K ticks using{" "}
             <code className="font-mono text-slate-300">performance.now()</code>.
           </p>
         </div>
@@ -314,7 +306,7 @@ export function BenchmarkRunnerPanel() {
           {completedScales.length > 0 && (
             <button
               type="button"
-              onClick={copyMarkdownTable}
+              onClick={copyBenchmarkResults}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-slate-600 hover:bg-slate-800"
             >
               {copied ? (
@@ -328,7 +320,6 @@ export function BenchmarkRunnerPanel() {
         </div>
       </div>
 
-      {/* Non-blocking progress bar during sequential suite run */}
       {isRunning && (
         <div className="mb-4 rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-3.5 py-2.5">
           <div className="mb-1.5 flex items-center justify-between font-mono text-xs text-emerald-300 tabular-nums">
@@ -345,21 +336,20 @@ export function BenchmarkRunnerPanel() {
       )}
 
       {completedScales.length === 0 ? (
-        <div className="flex min-h-[176px] flex-col items-center justify-center rounded-lg border border-dashed border-slate-800 bg-[#0a0e14] p-6 text-center">
+        <div className="flex min-h-[168px] flex-col items-center justify-center rounded-lg border border-dashed border-slate-800 bg-[#0a0e14] p-6 text-center">
           <p className="max-w-lg text-sm text-slate-400">
             Click{" "}
             <span className="font-semibold text-emerald-400">
               Run All Scales (1K → 500K)
             </span>{" "}
-            to sequentially benchmark all four dataset sizes without blocking the
-            UI, or run an individual scale above.
+            to benchmark Q = 10,000 randomized range queries across all four
+            dataset sizes without blocking the UI.
           </p>
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-          {/* Multi-Scale Comparison Table */}
           <div className="min-w-0 overflow-x-auto rounded-lg border border-slate-800 bg-[#0a0e14] lg:col-span-7">
-            <table className="w-full min-w-[540px] text-left text-xs">
+            <table className="w-full min-w-[560px] text-left text-xs">
               <thead className="border-b border-slate-800 bg-slate-900/60 font-mono text-[10px] uppercase tracking-wider text-slate-400">
                 <tr>
                   <th className="px-3.5 py-2.5">Scale (N)</th>
@@ -389,7 +379,10 @@ export function BenchmarkRunnerPanel() {
                         <td className="px-3.5 py-2.5 font-semibold">
                           {size.toLocaleString()}
                         </td>
-                        <td colSpan={6} className="px-2.5 py-2.5 text-right text-[11px]">
+                        <td
+                          colSpan={6}
+                          className="px-2.5 py-2.5 text-right text-[11px]"
+                        >
                           Not run yet
                         </td>
                       </tr>
@@ -452,17 +445,16 @@ export function BenchmarkRunnerPanel() {
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 px-3.5 py-2 font-mono text-[10.5px] text-slate-500">
               <span>
-                Space: 3 × 4N × 8 bytes (96N bytes: 96 KB / 960 KB / 9.6 MB / 48.0 MB) · Q ={" "}
-                {QUERY_COUNT.toLocaleString()} random [L, R] queries
+                Space: 3 × 4N × 8 bytes (96 KB / 960 KB / 9.6 MB / 48.0 MB) · Q
+                = {QUERY_COUNT.toLocaleString()}
               </span>
               <span className="text-emerald-400/90">
-                All {completedScales.filter((r) => r.verified).length}/
+                {completedScales.filter((r) => r.verified).length}/
                 {completedScales.length} checksums verified
               </span>
             </div>
           </div>
 
-          {/* Dual-Bar Log/Linear SVG Comparison Chart */}
           <div className="flex min-w-0 flex-col justify-between rounded-lg border border-slate-800 bg-[#0a0e14] p-3.5 lg:col-span-5">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-3 font-mono text-[11px]">
@@ -509,7 +501,6 @@ export function BenchmarkRunnerPanel() {
                 role="img"
                 aria-label="Execution time comparison chart between Segment Tree and Naive Scan across dataset scales"
               >
-                {/* Horizontal gridlines & Y ticks */}
                 {yTicks.map((tick, idx) => (
                   <g key={`yt-${idx}`}>
                     <line
@@ -533,7 +524,6 @@ export function BenchmarkRunnerPanel() {
                   </g>
                 ))}
 
-                {/* Baseline axis */}
                 <line
                   x1={padL}
                   y1={padT + plotH}
@@ -543,7 +533,6 @@ export function BenchmarkRunnerPanel() {
                   strokeWidth={1}
                 />
 
-                {/* Grouped dual bars for all 4 scales */}
                 {DATASET_SIZES.map((size, i) => {
                   const groupW = plotW / DATASET_SIZES.length;
                   const groupCx = padL + groupW * (i + 0.5);
@@ -555,7 +544,6 @@ export function BenchmarkRunnerPanel() {
                     <g key={`grp-${size}`}>
                       {row ? (
                         <>
-                          {/* SegTree Bar */}
                           {(() => {
                             const hSeg = barHeightForMs(row.segTreeQueryMs);
                             const ySeg = padT + plotH - hSeg;
@@ -585,7 +573,6 @@ export function BenchmarkRunnerPanel() {
                             );
                           })()}
 
-                          {/* Naive Bar */}
                           {(() => {
                             const hNaive = barHeightForMs(row.naiveQueryMs);
                             const yNaive = padT + plotH - hNaive;
@@ -615,7 +602,6 @@ export function BenchmarkRunnerPanel() {
                             );
                           })()}
 
-                          {/* Speedup pill at top */}
                           <text
                             x={groupCx}
                             y={13}
@@ -641,7 +627,6 @@ export function BenchmarkRunnerPanel() {
                         />
                       )}
 
-                      {/* Scale X label */}
                       <text
                         x={groupCx}
                         y={padT + plotH + 17}
