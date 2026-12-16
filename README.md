@@ -26,10 +26,11 @@ flowchart LR
     end
 
     subgraph App["Dashboard (src/app/page.tsx) & Tests"]
-        S1["1. RangeInspector.tsx<br/>N=5,000, seed=42, MATCH VERIFIED"]
+        S1["1. RangeInspector + SegmentTreeVisualizer<br/>N=5,000, seed=42, MATCH VERIFIED"]
         S2["2. BenchmarkRunner.tsx<br/>Q=10,000 across 1K → 500K"]
         S3["3. StreamingScreener.tsx<br/>60fps M=500, W=30, K=10"]
-        VT["engine.test.ts (Vitest)<br/>Fuzz + Edge-Case Parity"]
+        S4["Algorithmic Complexity & Architecture<br/>Big-O, Paradigms & Memory Cards"]
+        VT["engine.test.ts (Vitest)<br/>15 Fuzz & Edge-Case Tests"]
     end
 
     MG --> ST & MD & TK & NS & ND & NT
@@ -49,7 +50,7 @@ signal-engine-4ds3/
 │   ├── app/
 │   │   ├── globals.css             # Minimal Tailwind styles
 │   │   ├── layout.tsx              # Root layout & metadata
-│   │   └── page.tsx                # Main dashboard entry point
+│   │   └── page.tsx                # Main dashboard + Algorithmic Complexity & Architecture panel
 │   ├── components/                 # Focused, modular UI panels
 │   │   ├── RangeInspector.tsx      # Section 1: Price chart + [L, R] Segment Tree query
 │   │   ├── SegmentTreeVisualizer.tsx # Interactive top-4-level tree traversal & update trace
@@ -68,6 +69,23 @@ signal-engine-4ds3/
 ├── tsconfig.json
 └── README.md
 ```
+
+---
+
+## Interactive Dashboard (`src/app/page.tsx`)
+
+1. **Segment Tree Range Inspector ([`RangeInspector.tsx`](src/components/RangeInspector.tsx) + [`SegmentTreeVisualizer.tsx`](src/components/SegmentTreeVisualizer.tsx)):**
+   - Defaults to `N = 5,000` deterministic GBM ticks (`seed = 42`, query `[1100, 3400]`) with pointer drag-selection on the Canvas, `[L, R]` sliders, **New Seed**, and **Inject Price Spike** (`O(log N)` point update).
+   - Displays `Min`, `Max`, `SMA`, `SegTree Nodes Visited` (`37`) vs. `Naive Scanned` (`2,301`), typed-array memory (`480 KB`), and a real-time **`MATCH VERIFIED`** badge.
+   - Includes a collapsible **Data Structure State Visualizer** rendering the top 4 levels of the Segment Tree (`Covered` / `Partial` / `Disjoint` / `Skipped`), clickable heap-slot inspection, exact `O(1)` covered terminal segments, and the `O(log N)` leaf-to-root update trace.
+2. **Benchmark Runner ([`BenchmarkRunner.tsx`](src/components/BenchmarkRunner.tsx)):**
+   - Benchmarks `Q = 10,000` randomized range queries `[L, R]` (`0 <= L <= R < N`) across `N ∈ {1,000; 10,000; 100,000; 500,000}` ticks.
+   - Reports **Naive Scan Total (ms)**, **Segment Tree Total (ms)**, **Speedup Factor**, **Typed-Array Memory** (`96 KB`, `960 KB`, `9.6 MB`, `48.0 MB`), a Log₁₀/Linear dual-bar comparison chart, and a **Copy Benchmark Results** button exporting report-ready Markdown.
+3. **Live Streaming Screener ([`StreamingScreener.tsx`](src/components/StreamingScreener.tsx)):**
+   - Streams `M = 500` simulated symbols at 60fps via `MonotonicDeque(W = 30)` and `TopKHeap(K = 10)` tracking EWMA volatility.
+   - Displays the live rolling `[min, max]` channel Canvas, Top-10 EWMA Volatility Leaderboard, `Start/Pause` & `Step +1` controls, and per-tick engine latency in microseconds (`µs/tick`).
+4. **Algorithmic Complexity & Architecture ([`page.tsx`](src/app/page.tsx)):**
+   - Collapsible reference cards (linked via `Specs ↓` in the header) comparing Optimal vs. Naive Big-O complexities, SFWRTECH 4DS3 course paradigms, typed-array memory layouts, and engineering trade-offs for `SegmentTree`, `MonotonicDeque`, and `TopKHeap`.
 
 ---
 
