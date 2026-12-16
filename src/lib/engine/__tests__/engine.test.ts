@@ -318,3 +318,53 @@ describe("MarketGenerator reproducibility & watchlist", () => {
     expect(sim.stepBatch(25).length).toBe(25);
   });
 });
+
+describe("SegmentTree inspection & updateWithTrace", () => {
+  it("inspectQuery matches query() exactly and partitions covered/partial/disjoint nodes", () => {
+    const prices = generateGBMSeries(5000, { seed: 42 });
+    const tree = new SegmentTree(prices);
+
+    const trace = tree.inspectQuery(1100, 3400, 3);
+    const direct = tree.query(1100, 3400);
+
+    expect(trace.result.min).toBeCloseTo(direct.min, 10);
+    expect(trace.result.max).toBeCloseTo(direct.max, 10);
+    expect(trace.result.sum).toBeCloseTo(direct.sum, 6);
+    expect(trace.result.sma).toBeCloseTo(direct.sma, 8);
+    expect(trace.result.nodesVisited).toBe(direct.nodesVisited);
+    expect(trace.visualNodes.length).toBe(15);
+    expect(trace.coveredSegments.length).toBe(trace.coveredCount);
+
+    const fullTrace = tree.inspectQuery(0, 4999, 3);
+    expect(fullTrace.coveredCount).toBe(1);
+    expect(fullTrace.partialCount).toBe(0);
+    expect(fullTrace.visualNodes.find((n) => n.node === 1)?.status).toBe("covered");
+    expect(fullTrace.visualNodes.find((n) => n.node === 2)?.status).toBe("skipped");
+  });
+
+  it("updateWithTrace records exact O(log N) leaf-to-root path and keeps query parity", () => {
+    const prices = Array.from(generateGBMSeries(5000, { seed: 42 }));
+    const tree = new SegmentTree(prices);
+
+    const targetIdx = 2250;
+    const prevPrice = prices[targetIdx];
+    const spikePrice = 999.99;
+
+    const trace = tree.updateWithTrace(targetIdx, spikePrice);
+    prices[targetIdx] = spikePrice;
+
+    expect(trace.index).toBe(targetIdx);
+    expect(trace.previousPrice).toBeCloseTo(prevPrice, 10);
+    expect(trace.newPrice).toBe(spikePrice);
+    expect(trace.nodesUpdated).toBe(trace.path.length);
+    expect(trace.path[0].start).toBe(targetIdx);
+    expect(trace.path[trace.path.length - 1].node).toBe(1);
+    expect(trace.path[trace.path.length - 1].newMax).toBe(spikePrice);
+
+    const fast = tree.query(1000, 3500);
+    const naive = naiveRangeQuery(prices, 1000, 3500);
+    expect(fast.max).toBe(spikePrice);
+    expect(fast.max).toBeCloseTo(naive.max, 8);
+    expect(fast.sma).toBeCloseTo(naive.sma, 7);
+  });
+});

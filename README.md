@@ -52,6 +52,7 @@ signal-engine-4ds3/
 │   │   └── page.tsx                # Main dashboard entry point
 │   ├── components/                 # Focused, modular UI panels
 │   │   ├── RangeInspector.tsx      # Section 1: Price chart + [L, R] Segment Tree query
+│   │   ├── SegmentTreeVisualizer.tsx # Interactive top-4-level tree traversal & update trace
 │   │   ├── BenchmarkRunner.tsx     # Section 2: Q = 10,000 multi-scale benchmark runner
 │   │   └── StreamingScreener.tsx   # Section 3: 60fps Monotonic Deque + Top-K leaderboard
 │   └── lib/

@@ -13,8 +13,10 @@ import {
   SegmentTree,
   formatMemoryFootprint,
   naiveRangeQuery,
+  type SegmentUpdateTrace,
 } from "@/lib/engine/segmentTree";
 import { generateGBMSeries } from "@/lib/engine/marketGenerator";
+import { SegmentTreeVisualizer } from "./SegmentTreeVisualizer";
 
 const SERIES_LENGTH = 5000;
 
@@ -42,6 +44,9 @@ export function RangeInspector() {
   const [rangeL, setRangeL] = useState(1100);
   const [rangeR, setRangeR] = useState(3400);
   const [isDragging, setIsDragging] = useState(false);
+  const [updateTrace, setUpdateTrace] = useState<SegmentUpdateTrace | null>(
+    null
+  );
   const [spikeIndices, setSpikeIndices] = useState<number[]>([]);
 
   const spikeCountRef = useRef(0);
@@ -54,7 +59,8 @@ export function RangeInspector() {
 
   const comparison = useMemo(() => {
     void mutationVersion;
-    const fast = tree.query(safeL, safeR);
+    const trace = tree.inspectQuery(safeL, safeR, 3);
+    const fast = trace.result;
     const naive = naiveRangeQuery(prices, safeL, safeR);
     const eps = 1e-6;
     const verified =
@@ -62,12 +68,13 @@ export function RangeInspector() {
       Math.abs(fast.max - naive.max) < eps &&
       Math.abs(fast.sma - naive.sma) < eps;
 
-    return { fast, naive, verified };
+    return { fast, naive, trace, verified };
   }, [tree, prices, safeL, safeR, mutationVersion]);
 
   const loadSeed = (nextSeed: number) => {
     setSeed(nextSeed);
     setDataset(buildDataset(nextSeed));
+    setUpdateTrace(null);
     setSpikeIndices([]);
     spikeCountRef.current = 0;
     setRangeL(1100);
@@ -85,10 +92,11 @@ export function RangeInspector() {
     );
     const spikePrice = Number((comparison.fast.max * 1.18).toFixed(2));
 
-    tree.update(targetIdx, spikePrice);
+    const trace = tree.updateWithTrace(targetIdx, spikePrice);
     prices[targetIdx] = spikePrice;
 
     spikeCountRef.current += 1;
+    setUpdateTrace(trace);
     setSpikeIndices((prev) =>
       prev.includes(targetIdx) ? prev : [...prev, targetIdx]
     );
@@ -484,6 +492,15 @@ export function RangeInspector() {
           </div>
         </div>
       </div>
+
+      {/* Collapsible Segment Tree State Visualizer */}
+      <SegmentTreeVisualizer
+        trace={comparison.trace}
+        updateTrace={updateTrace}
+        rangeL={safeL}
+        rangeR={safeR}
+        seriesLength={prices.length}
+      />
     </section>
   );
 }
