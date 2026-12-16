@@ -34,7 +34,9 @@ export interface GBMOptions {
 
 /**
  * Generates a deterministic Float64Array of `count` prices via Geometric Brownian Motion:
- * S_{t+1} = S_t * exp((mu - 0.5 * sigma^2) * dt + sigma * sqrt(dt) * Z)
+ *   ΔS_t = S_t * (μ * Δt + σ * ε * √Δt)
+ * integrated in exact log-normal form to preserve strict positivity:
+ *   S_{t+1} = S_t * exp((μ - 0.5 * σ^2) * Δt + σ * √Δt * ε)
  */
 export function generateGBMSeries(
   count: number,

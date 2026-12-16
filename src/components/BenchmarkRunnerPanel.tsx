@@ -5,6 +5,7 @@ import { Play, Layers, Copy, Check, Gauge } from "lucide-react";
 import {
   SegmentTree,
   naiveRangeQuery,
+  formatMemoryFootprint,
   createMulberry32,
   generateGBMSeries,
 } from "@/lib/engine";
@@ -24,13 +25,6 @@ interface BenchmarkResult {
   avgNodesVisited: number;
   avgElementsScanned: number;
   verified: boolean;
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  const kb = bytes / 1024;
-  if (kb < 1024) return `${kb.toFixed(1)} KB`;
-  return `${(kb / 1024).toFixed(2)} MB`;
 }
 
 function formatShortScale(n: number): string {
@@ -77,7 +71,7 @@ function executeScaleBenchmark(n: number): BenchmarkResult {
   for (let i = 0; i < QUERY_COUNT; i++) {
     const res = tree.query(lefts[i], rights[i]);
     totalNodes += res.nodesVisited;
-    segChecksum += res.sma;
+    segChecksum += res.min + res.max + res.sma;
   }
   const segTreeQueryMs = performance.now() - tSegStart;
 
@@ -88,7 +82,7 @@ function executeScaleBenchmark(n: number): BenchmarkResult {
   for (let i = 0; i < QUERY_COUNT; i++) {
     const res = naiveRangeQuery(prices, lefts[i], rights[i]);
     totalScanned += res.elementsScanned;
-    naiveChecksum += res.sma;
+    naiveChecksum += res.min + res.max + res.sma;
   }
   const naiveQueryMs = performance.now() - tNaiveStart;
 
@@ -178,13 +172,13 @@ export function BenchmarkRunnerPanel() {
     const header = [
       `### SignalEngine 4DS3 Benchmark Results (Q = ${QUERY_COUNT.toLocaleString()} Random Range Queries)`,
       ``,
-      `| Scale (N) | Build Time | Segment Tree O(log N) | Naive Scan O(N) | Speedup | Avg Nodes vs Scanned | Memory (SegTree) | Parity |`,
+      `| Dataset Size (N) | Naive Scan Total Time (ms) | Segment Tree Total Time (ms) | Speedup Factor | Typed-Array Memory Footprint | Avg Nodes vs Scanned | Build Time (ms) | Parity |`,
       `| ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |`,
     ];
 
     const rows = completedScales.map(
       (r) =>
-        `| ${r.n.toLocaleString()} | ${r.buildMs.toFixed(2)} ms | ${r.segTreeQueryMs.toFixed(2)} ms | ${r.naiveQueryMs.toFixed(2)} ms | **${r.speedup.toFixed(1)}x** | ${r.avgNodesVisited.toFixed(1)} vs ${Math.round(r.avgElementsScanned).toLocaleString()} | ${formatBytes(r.segTreeMemoryBytes)} | ${r.verified ? "PASS" : "FAIL"} |`
+        `| ${r.n.toLocaleString()} | ${r.naiveQueryMs.toFixed(2)} ms | ${r.segTreeQueryMs.toFixed(2)} ms | **${r.speedup.toFixed(1)}x** | ${formatMemoryFootprint(r.segTreeMemoryBytes)} | ${r.avgNodesVisited.toFixed(1)} vs ${Math.round(r.avgElementsScanned).toLocaleString()} | ${r.buildMs.toFixed(2)} ms | ${r.verified ? "PASS" : "FAIL"} |`
     );
 
     const md = [...header, ...rows].join("\n");
@@ -328,7 +322,7 @@ export function BenchmarkRunnerPanel() {
               ) : (
                 <Copy className="h-3.5 w-3.5" />
               )}
-              {copied ? "Copied!" : "Copy Markdown Table"}
+              {copied ? "Copied!" : "Copy Benchmark Results"}
             </button>
           )}
         </div>
@@ -369,17 +363,19 @@ export function BenchmarkRunnerPanel() {
               <thead className="border-b border-slate-800 bg-slate-900/60 font-mono text-[10px] uppercase tracking-wider text-slate-400">
                 <tr>
                   <th className="px-3.5 py-2.5">Scale (N)</th>
-                  <th className="px-2.5 py-2.5 text-right text-emerald-400">
-                    SegTree
-                  </th>
                   <th className="px-2.5 py-2.5 text-right text-rose-400">
-                    Naive
+                    Naive Scan Total (ms)
+                  </th>
+                  <th className="px-2.5 py-2.5 text-right text-emerald-400">
+                    Segment Tree Total (ms)
                   </th>
                   <th className="px-2.5 py-2.5 text-right text-amber-300">
-                    Speedup
+                    Speedup Factor
+                  </th>
+                  <th className="px-2.5 py-2.5 text-right">
+                    Typed-Array Memory
                   </th>
                   <th className="px-2.5 py-2.5 text-right">Avg Work</th>
-                  <th className="px-2.5 py-2.5 text-right">Memory</th>
                   <th className="px-3.5 py-2.5 text-right">Build</th>
                 </tr>
               </thead>
@@ -424,14 +420,17 @@ export function BenchmarkRunnerPanel() {
                           />
                         </div>
                       </td>
-                      <td className="px-2.5 py-2.5 text-right font-semibold text-emerald-300">
-                        {row.segTreeQueryMs.toFixed(2)} ms
-                      </td>
                       <td className="px-2.5 py-2.5 text-right text-rose-300">
                         {row.naiveQueryMs.toFixed(2)} ms
                       </td>
+                      <td className="px-2.5 py-2.5 text-right font-semibold text-emerald-300">
+                        {row.segTreeQueryMs.toFixed(2)} ms
+                      </td>
                       <td className="px-2.5 py-2.5 text-right font-semibold text-amber-300">
                         {row.speedup.toFixed(1)}x
+                      </td>
+                      <td className="px-2.5 py-2.5 text-right text-slate-300">
+                        {formatMemoryFootprint(row.segTreeMemoryBytes)}
                       </td>
                       <td className="px-2.5 py-2.5 text-right text-[11px] text-slate-300">
                         <span className="text-sky-300">
@@ -441,9 +440,6 @@ export function BenchmarkRunnerPanel() {
                         <span>
                           {Math.round(row.avgElementsScanned).toLocaleString()}
                         </span>
-                      </td>
-                      <td className="px-2.5 py-2.5 text-right text-slate-300">
-                        {formatBytes(row.segTreeMemoryBytes)}
                       </td>
                       <td className="px-3.5 py-2.5 text-right text-slate-400">
                         {row.buildMs.toFixed(1)} ms
@@ -456,7 +452,7 @@ export function BenchmarkRunnerPanel() {
 
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 px-3.5 py-2 font-mono text-[10.5px] text-slate-500">
               <span>
-                Space: 3 × 4N Float64Array (96N bytes) · Q ={" "}
+                Space: 3 × 4N × 8 bytes (96N bytes: 96 KB / 960 KB / 9.6 MB / 48.0 MB) · Q ={" "}
                 {QUERY_COUNT.toLocaleString()} random [L, R] queries
               </span>
               <span className="text-emerald-400/90">

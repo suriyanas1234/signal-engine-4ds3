@@ -119,7 +119,7 @@ export class MonotonicDeque {
   private minDeque: IndexRingDeque;
   private tickIndex = 0;
 
-  constructor(windowSize: number) {
+  constructor(windowSize = 30) {
     if (!Number.isInteger(windowSize) || windowSize <= 0) {
       throw new RangeError(
         `windowSize must be a positive integer, received ${windowSize}.`
@@ -336,7 +336,7 @@ export class MonotonicDeque {
    */
   static computeAll(
     prices: Float64Array | number[],
-    windowSize: number
+    windowSize = 30
   ): RollingExtremaResult {
     const deque = new MonotonicDeque(windowSize);
     const n = prices.length;
@@ -354,11 +354,12 @@ export class MonotonicDeque {
 }
 
 /**
- * Naive O(N * W) baseline rescanning trailing W elements for every tick.
+ * Naive O(W) per tick (O(N * W) total) baseline scanning backward
+ * across the trailing W elements on every tick.
  */
 export function naiveRollingExtrema(
   prices: Float64Array | number[],
-  windowSize: number
+  windowSize = 30
 ): RollingExtremaResult {
   if (!Number.isInteger(windowSize) || windowSize <= 0) {
     throw new RangeError(
@@ -375,7 +376,7 @@ export function naiveRollingExtrema(
     let localMax = -Infinity;
     let localMin = Infinity;
 
-    for (let j = start; j <= i; j++) {
+    for (let j = i; j >= start; j--) {
       const v = prices[j];
       if (v > localMax) localMax = v;
       if (v < localMin) localMin = v;

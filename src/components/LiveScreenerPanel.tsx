@@ -57,6 +57,8 @@ export function LiveScreenerPanel() {
   const heapRef = useRef<TopKHeap | null>(null);
   const historyRef = useRef<ChannelPoint[]>([]);
   const totalTicksRef = useRef<number>(0);
+  const windowElapsedMsRef = useRef<number>(0);
+  const windowTicksRef = useRef<number>(0);
   const lastPopRef = useRef<{
     max: RecentDequeEvent | null;
     min: RecentDequeEvent | null;
@@ -244,10 +246,16 @@ export function LiveScreenerPanel() {
       }
 
       totalTicksRef.current += batchSize;
+      windowElapsedMsRef.current += elapsedMs;
+      windowTicksRef.current += batchSize;
       drawChannel();
 
       if (commitReactState) {
-        const perTickUs = (elapsedMs * 1000) / batchSize;
+        const perTickUs =
+          (windowElapsedMsRef.current * 1000) /
+          Math.max(1, windowTicksRef.current);
+        windowElapsedMsRef.current = 0;
+        windowTicksRef.current = 0;
         setLatencyUs(perTickUs);
         setTopK(heap.getTopK());
         setTicksProcessed(totalTicksRef.current);
@@ -318,6 +326,7 @@ export function LiveScreenerPanel() {
       }
       history.push({ price: snap.price, max: snap.max, min: snap.min });
     }
+    const tWarmStart = performance.now();
     for (const item of sim.watchlist) {
       heap.upsert({
         ticker: item.ticker,
@@ -326,6 +335,8 @@ export function LiveScreenerPanel() {
         changePct: item.changePct,
       });
     }
+    const warmupPerTickUs =
+      ((performance.now() - tWarmStart) * 1000) / Math.max(1, sim.watchlist.length);
 
     simRef.current = sim;
     dequeRef.current = deque;
@@ -341,6 +352,7 @@ export function LiveScreenerPanel() {
       min: latest.min,
       spread: latest.max - latest.min,
     });
+    setLatencyUs(warmupPerTickUs);
     setDequeState(latestState);
     setLastPopEvent({ ...lastPopRef.current });
     setLastExpireEvent({ ...lastExpireRef.current });

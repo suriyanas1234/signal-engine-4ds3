@@ -1,6 +1,7 @@
 export {
   SegmentTree,
   naiveRangeQuery,
+  formatMemoryFootprint,
   type RangeQueryResult,
   type NaiveRangeQueryResult,
   type SegmentNodeStatus,

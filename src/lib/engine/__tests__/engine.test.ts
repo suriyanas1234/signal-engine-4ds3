@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   SegmentTree,
   naiveRangeQuery,
+  formatMemoryFootprint,
   MonotonicDeque,
   naiveRollingExtrema,
   TopKHeap,
@@ -65,21 +66,63 @@ describe("SegmentTree vs naiveRangeQuery", () => {
     }
   });
 
-  it("handles single-element ranges, flat price arrays, and full ranges", () => {
+  it("verifies report reference query [1100, 3400] on N = 5,000 (seed = 42) and exact typed-array memory footprints", () => {
+    const prices = generateGBMSeries(5000, {
+      seed: 42,
+      initialPrice: 185.0,
+      volatility: 0.32,
+    });
+    const tree = new SegmentTree(prices);
+
+    const fast = tree.query(1100, 3400);
+    const naive = naiveRangeQuery(prices, 1100, 3400);
+
+    expect(fast.nodesVisited).toBe(37);
+    expect(naive.elementsScanned).toBe(2301);
+    expect(fast.min).toBeCloseTo(naive.min, 10);
+    expect(fast.max).toBeCloseTo(naive.max, 10);
+    expect(fast.sum).toBeCloseTo(naive.sum, 6);
+    expect(fast.sma).toBeCloseTo(naive.sma, 8);
+
+    // Exact 3 * 4N * 8 bytes (96N bytes) typed-array footprint across benchmark scales
+    const expectedFootprints: Array<[number, number, string]> = [
+      [1_000, 96_000, "96 KB"],
+      [10_000, 960_000, "960 KB"],
+      [100_000, 9_600_000, "9.6 MB"],
+      [500_000, 48_000_000, "48.0 MB"],
+    ];
+
+    for (const [n, expectedBytes, expectedLabel] of expectedFootprints) {
+      const sample = new Float64Array(n);
+      const scaleTree = new SegmentTree(sample);
+      expect(scaleTree.memoryBytes).toBe(expectedBytes);
+      expect(formatMemoryFootprint(scaleTree.memoryBytes)).toBe(expectedLabel);
+    }
+  });
+
+  it("handles single-element ranges (L === R), flat zero-variance arrays, and full ranges vs naive", () => {
     const flat = new Float64Array(128).fill(42.5);
     const tree = new SegmentTree(flat);
 
-    const single = tree.query(63, 63);
-    expect(single.min).toBe(42.5);
-    expect(single.max).toBe(42.5);
-    expect(single.sum).toBe(42.5);
-    expect(single.sma).toBe(42.5);
+    for (const idx of [0, 63, 127]) {
+      const single = tree.query(idx, idx);
+      const naiveSingle = naiveRangeQuery(flat, idx, idx);
+      expect(single.min).toBe(42.5);
+      expect(single.max).toBe(42.5);
+      expect(single.sum).toBe(42.5);
+      expect(single.sma).toBe(42.5);
+      expect(single.min).toBe(naiveSingle.min);
+      expect(single.max).toBe(naiveSingle.max);
+      expect(single.sma).toBe(naiveSingle.sma);
+      expect(naiveSingle.elementsScanned).toBe(1);
+    }
 
     const full = tree.query(0, 127);
-    expect(full.min).toBe(42.5);
-    expect(full.max).toBe(42.5);
-    expect(full.sum).toBeCloseTo(42.5 * 128, 8);
-    expect(full.sma).toBeCloseTo(42.5, 8);
+    const naiveFull = naiveRangeQuery(flat, 0, 127);
+    expect(full.min).toBe(naiveFull.min);
+    expect(full.max).toBe(naiveFull.max);
+    expect(full.sum).toBeCloseTo(naiveFull.sum, 8);
+    expect(full.sma).toBeCloseTo(naiveFull.sma, 8);
   });
 
   it("throws RangeError on invalid ranges, out-of-bounds, and empty arrays", () => {
@@ -107,9 +150,12 @@ describe("SegmentTree vs naiveRangeQuery", () => {
 });
 
 describe("MonotonicDeque vs naiveRollingExtrema", () => {
-  it("matches naive baseline across 1,500 fuzz ticks and multiple window sizes", () => {
+  it("matches naive baseline across 1,500 fuzz ticks and multiple window sizes including W = 1, default W = 30, and W > N", () => {
     const prices = generateGBMSeries(1500, { seed: 2025 });
-    const windows = [1, 5, 20, 64, 250, 2000];
+    const windows = [1, 5, 20, 30, 64, 250, 2000];
+
+    // Verify default constructor window size is W = 30
+    expect(new MonotonicDeque().windowSize).toBe(30);
 
     for (const w of windows) {
       const fast = MonotonicDeque.computeAll(prices, w);
@@ -123,6 +169,19 @@ describe("MonotonicDeque vs naiveRollingExtrema", () => {
         expect(fast.min[i]).toBe(naive.min[i]);
       }
     }
+
+    // Boundary W = 1: rolling max and min must equal each tick's own price
+    const w1 = MonotonicDeque.computeAll(prices, 1);
+    for (let i = 0; i < prices.length; i++) {
+      expect(w1.max[i]).toBe(prices[i]);
+      expect(w1.min[i]).toBe(prices[i]);
+    }
+
+    // Boundary W > N: rolling max and min match prefix extrema across entire series
+    const wLarge = MonotonicDeque.computeAll(prices, prices.length + 500);
+    const naiveLarge = naiveRollingExtrema(prices, prices.length + 500);
+    expect(Array.from(wLarge.max)).toEqual(Array.from(naiveLarge.max));
+    expect(Array.from(wLarge.min)).toEqual(Array.from(naiveLarge.min));
   });
 
   it("handles monotonic increasing, decreasing, flat, and empty series", () => {
@@ -191,6 +250,36 @@ describe("TopKHeap vs naiveTopK", () => {
 
     expect(heap.size).toBe(K);
     expect(heap.getTopK()).toEqual(naiveTopK(map, K));
+  });
+
+  it("handles duplicate heap keys in-place without duplicating entries and preserves invariants", () => {
+    const heap = new TopKHeap(); // default K = 10
+    expect(heap.capacity).toBe(10);
+    const map = new Map<string, TopKEntry>();
+
+    const sequence: TopKEntry[] = [
+      { ticker: "AAPL", score: 22.5 },
+      { ticker: "NVDA", score: 45.0 },
+      { ticker: "AAPL", score: 60.0 }, // duplicate key updated upward (siftDown)
+      { ticker: "NVDA", score: 15.0 }, // duplicate key updated downward (siftUp)
+      { ticker: "AAPL", score: 60.0 }, // duplicate key with identical score
+      { ticker: "MSFT", score: 35.0 },
+      { ticker: "AAPL", score: 10.0 }, // duplicate key updated below all others (becomes root)
+      { ticker: "TSLA", score: 52.0 },
+      { ticker: "NVDA", score: 52.0 }, // duplicate key tied with TSLA
+    ];
+
+    for (const entry of sequence) {
+      heap.upsert(entry);
+      map.set(entry.ticker, entry);
+      expect(heap.verifyInvariants()).toBe(true);
+      expect(heap.size).toBe(map.size);
+
+      const top = heap.getTopK();
+      const uniqueTickers = new Set(top.map((e) => e.ticker));
+      expect(uniqueTickers.size).toBe(top.length);
+      expect(top).toEqual(naiveTopK(map, 10));
+    }
   });
 
   it("rejects below-root entries in O(1) and breaks ties deterministically", () => {

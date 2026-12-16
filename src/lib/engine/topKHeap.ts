@@ -27,7 +27,7 @@ export class TopKHeap {
   private heap: TopKEntry[] = [];
   private indexMap: Map<string, number> = new Map();
 
-  constructor(capacity: number) {
+  constructor(capacity = 10) {
     if (!Number.isInteger(capacity) || capacity <= 0) {
       throw new RangeError(
         `capacity K must be a positive integer, received ${capacity}.`
@@ -177,7 +177,7 @@ export class TopKHeap {
  */
 export function naiveTopK(
   tickersMap: Map<string, TopKEntry>,
-  K: number
+  K = 10
 ): TopKEntry[] {
   if (!Number.isInteger(K) || K <= 0) {
     throw new RangeError(`K must be a positive integer, received ${K}.`);

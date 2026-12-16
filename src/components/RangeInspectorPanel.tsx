@@ -13,6 +13,7 @@ import {
 import {
   SegmentTree,
   naiveRangeQuery,
+  formatMemoryFootprint,
   generateGBMSeries,
   parsePriceCSV,
   type SegmentUpdateTrace,
@@ -418,7 +419,11 @@ export function RangeInspectorPanel() {
             <span className="font-mono text-slate-200 tabular-nums">
               {seriesLength.toLocaleString()}
             </span>{" "}
-            ticks ({meta.kind === "csv" ? `${meta.label} · ${meta.columnName}` : meta.label}).
+            ticks ({meta.kind === "csv" ? `${meta.label} · ${meta.columnName}` : meta.label} ·{" "}
+            <span className="font-mono text-slate-300">
+              {formatMemoryFootprint(tree.memoryBytes)}
+            </span>{" "}
+            typed-array memory).
           </p>
         </div>
 
@@ -611,7 +616,7 @@ export function RangeInspectorPanel() {
 
         <div className="rounded-lg border border-slate-800/80 bg-[#0a0e14] p-3">
           <div className="font-mono text-[10px] uppercase tracking-wider text-slate-500">
-            SegTree Visited
+            SegTree Nodes Visited
           </div>
           <div className="mt-1 font-mono text-base font-semibold text-sky-400 tabular-nums sm:text-lg">
             {queryComparison.fast.nodesVisited}{" "}

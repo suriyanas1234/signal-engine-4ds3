@@ -5,6 +5,7 @@ import { ChevronDown, ChevronRight, Layers3, Cpu, MemoryStick } from "lucide-rea
 
 interface StructureSpec {
   name: string;
+  paradigm: string;
   file: string;
   accent: string;
   badgeClass: string;
@@ -17,22 +18,24 @@ interface StructureSpec {
 const SPECS: StructureSpec[] = [
   {
     name: "SegmentTree",
+    paradigm: "Divide & Conquer",
     file: "src/lib/engine/segmentTree.ts",
     accent: "text-sky-300",
     badgeClass: "border-sky-500/30 bg-sky-500/10 text-sky-300",
     operations: [
       { op: "build(prices)", optimal: "O(N)", naive: "O(1)" },
-      { op: "query(L, R)", optimal: "O(log N)", naive: "O(N)" },
+      { op: "query(L, R)", optimal: "O(log N)", naive: "O(N) / O(1) space" },
       { op: "update(i, val)", optimal: "O(log N)", naive: "O(1)" },
     ],
     space: "O(4N) · 96N bytes",
     memoryLayout:
-      "3 contiguous Float64Array buffers (minTree, maxTree, sumTree) using 1-indexed implicit binary heap addressing (2i, 2i+1).",
+      "3 contiguous Float64Array buffers (minTree, maxTree, sumTree) of length 4N (96 KB @ 1K, 960 KB @ 10K, 9.6 MB @ 100K, 48.0 MB @ 500K).",
     tradeoffs:
-      "Unlike a static Sparse Table (O(1) RMQ, O(N log N) space, immutable), supports dynamic O(log N) point updates and combines Min, Max, and Sum/SMA in one pass.",
+      "Trades O(4N) preallocated typed-array space against naive O(1) auxiliary space to achieve O(log N) range Min/Max/SMA queries and dynamic O(log N) point updates.",
   },
   {
     name: "MonotonicDeque",
+    paradigm: "Decrease & Conquer / Queues",
     file: "src/lib/engine/monotonicDeque.ts",
     accent: "text-emerald-300",
     badgeClass: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
@@ -43,12 +46,13 @@ const SPECS: StructureSpec[] = [
     ],
     space: "O(W) fixed ring",
     memoryLayout:
-      "Two circular Int32Array(W + 1) index deques paired with a Float64Array(W) rolling price ring — zero heap allocations during 60fps streaming.",
+      "Two circular Int32Array(W + 1) index deques (default W = 30) paired with a Float64Array(W) rolling price ring — zero heap allocations during 60fps streaming.",
     tradeoffs:
-      "Each tick is pushed and popped at most once across the stream, yielding O(1) amortized updates vs O(log W) for balanced BSTs or priority queues.",
+      "Dominated historical ticks are evicted from the back and expired ticks from the front; each element enters and leaves at most once for O(1) amortized updates.",
   },
   {
     name: "TopKHeap",
+    paradigm: "Transform & Conquer / Heaps",
     file: "src/lib/engine/topKHeap.ts",
     accent: "text-amber-300",
     badgeClass: "border-amber-500/30 bg-amber-500/10 text-amber-300",
@@ -59,7 +63,7 @@ const SPECS: StructureSpec[] = [
     ],
     space: "O(K) bounded",
     memoryLayout:
-      "Bounded array-backed binary Min-Heap of capacity K paired with Map<string, number> (ticker → heap index) for O(1) duplicate lookup and in-place sift.",
+      "Bounded array-backed binary Min-Heap of capacity K = 10 paired with Map<string, number> (ticker → heap index) for O(1) duplicate lookup and in-place sift.",
     tradeoffs:
       "When K ≪ M (10 vs 500 symbols), non-qualifying updates are rejected in O(1) against heap[0], eliminating full-watchlist re-sorts while keeping deterministic tie-breaking.",
   },
@@ -115,6 +119,9 @@ export function ArchitectureDrawer() {
                     <h3 className={`font-mono text-sm font-semibold ${spec.accent}`}>
                       {spec.name}
                     </h3>
+                    <div className="font-mono text-[10px] text-slate-400">
+                      {spec.paradigm}
+                    </div>
                     <div className="truncate font-mono text-[10.5px] text-slate-500">
                       {spec.file}
                     </div>

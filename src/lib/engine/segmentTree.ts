@@ -532,7 +532,23 @@ export class SegmentTree {
 }
 
 /**
- * Naive O(N) baseline range query scanning prices.slice(L, R + 1).
+ * Formats a byte count using SI decimal units (1 KB = 1,000 B, 1 MB = 1,000,000 B)
+ * so 3 * 4N * 8 bytes (96N bytes) formats cleanly as:
+ * 1K -> 96 KB, 10K -> 960 KB, 100K -> 9.6 MB, 500K -> 48.0 MB.
+ */
+export function formatMemoryFootprint(bytes: number): string {
+  if (bytes < 1_000) return `${bytes} B`;
+  if (bytes < 1_000_000) {
+    const kb = bytes / 1_000;
+    return Number.isInteger(kb) ? `${kb} KB` : `${kb.toFixed(1)} KB`;
+  }
+  const mb = bytes / 1_000_000;
+  return `${mb.toFixed(1)} MB`;
+}
+
+/**
+ * Naive O(N) time, O(1) auxiliary space baseline range query
+ * looping directly from L to R without slicing or allocating.
  */
 export function naiveRangeQuery(
   prices: Float64Array | number[],
@@ -552,23 +568,23 @@ export function naiveRangeQuery(
     );
   }
 
-  const slice = prices.slice(L, R + 1);
   let min = Infinity;
   let max = -Infinity;
   let sum = 0;
 
-  for (let i = 0; i < slice.length; i++) {
-    const val = slice[i];
+  for (let i = L; i <= R; i++) {
+    const val = prices[i];
     if (val < min) min = val;
     if (val > max) max = val;
     sum += val;
   }
 
+  const count = R - L + 1;
   return {
     min,
     max,
     sum,
-    sma: sum / slice.length,
-    elementsScanned: slice.length,
+    sma: sum / count,
+    elementsScanned: count,
   };
 }
